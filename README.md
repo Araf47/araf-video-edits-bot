@@ -46,35 +46,51 @@ The bot starts polling. Send `/start` to [@ArafVideoEditsBot](https://t.me/ArafV
 > `TELEGRAM_BOT_TOKEN` from the environment and exits with an error
 > if it is missing.
 
-## Deploy on Render (free tier) — for later
+## Deploy on Render (free tier)
+
+> Render has **no free plan for Background Workers** (cheapest is
+> $7/month) — so this bot runs as a **free Web Service** instead.
+> The bot serves a tiny health endpoint (`GET /health` on `$PORT`,
+> stdlib only, no new dependencies), and a free UptimeRobot monitor
+> pings it every 5 minutes to stop the service sleeping.
 
 1. Push this folder to a GitHub repo (public or private).
-2. In Render: **New → Background Worker** → connect the repo.
-3. Runtime: Python. Build command:
+2. In Render: **New → Web Service** → connect the repo.
+3. Runtime: Python. Instance Type: **Free**. Build command:
    `pip install -r requirements.txt`
    Start command: `python main.py`
 4. Under **Environment**, add a variable:
    - Key: `TELEGRAM_BOT_TOKEN`
    - Value: the token from @BotFather (paste it only in Render's
      dashboard — never in the repo).
-5. Create the worker. Render keeps it running 24/7; logs in the Render
-   dashboard show each completed order (`NEW ORDER: ...`).
+5. Create the web service. Note its URL, e.g.
+   `https://araf-video-edits-bot.onrender.com`.
+6. **Keep it awake (free):** create a free account at
+   [uptimerobot.com](https://uptimerobot.com), add an HTTP(s) monitor
+   for `https://<your-service>.onrender.com/health`, interval
+   **5 minutes**. The ping counts as traffic, so the service never
+   sleeps and the bot stays up 24/7.
+7. Send `/start` to [@ArafVideoEditsBot](https://t.me/ArafVideoEditsBot)
+   to verify it replies.
 
 Notes on the free tier:
 
-- A Background Worker is the right type (a Web Service would sleep and
-  has no HTTP server here — this bot only polls Telegram).
-- Free-tier workers can restart/sleep on Render's free plan limits;
-  polling reconnects automatically.
-- If the worker ever stops, restart it from the Render dashboard.
+- A free Web Service sleeps after 15 minutes with no inbound traffic;
+  the UptimeRobot ping every 5 minutes prevents that. If a ping is
+  ever missed for 15+ minutes, the service sleeps and the next message
+  wakes it in ~30–60 seconds.
+- Free tier gives 750 instance hours/month — one service running 24/7
+  fits inside it. No credit card needed.
 - Keep the token only in Render's Environment tab. Rotate it via
   @BotFather (`/revoke`) if it ever leaks.
 
 ## What is NOT done yet
 
-- ❌ No hosting set up (no Render worker, no GitHub repo yet).
-- ❌ No real token configured anywhere — the bot cannot reply until
-      `TELEGRAM_BOT_TOKEN` is set.
+- ✅ GitHub repo exists: https://github.com/Araf47/araf-video-edits-bot
+- ✅ Render account created + email verified (Araf47).
+- ❌ Web Service not deployed yet; token not configured anywhere —
+      the bot cannot reply until `TELEGRAM_BOT_TOKEN` is set.
+- ❌ UptimeRobot monitor not set up yet.
 - ❌ No database — orders live in memory and are lost on restart
       (fine for a demo; add SQLite/Postgres before taking real orders).
 - ❌ No payment handling — the bot only collects the order; Araf

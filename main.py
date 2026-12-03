@@ -8,11 +8,17 @@ TELEGRAM_BOT_TOKEN environment variable at runtime.
 Run:
     pip install -r requirements.txt
     TELEGRAM_BOT_TOKEN=<token from @BotFather> python main.py
+
+Hosting (free): Render free Web Service + a free UptimeRobot monitor
+pinging /health every 5 minutes keeps the service awake 24/7.
+The bot also serves GET /health on $PORT (default 8080 locally).
 """
 
 import logging
 import os
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import (
@@ -69,6 +75,48 @@ logging.basicConfig(
     level=logging.INFO,
 )
 logger = logging.getLogger("araf-video-edits-bot")
+
+
+# ---------------------------------------------------------------------------
+# Health endpoint (keeps the free Render Web Service awake)
+# ---------------------------------------------------------------------------
+# Render's free Web Service sleeps after 15 min with no inbound traffic,
+# and a polling bot gets no traffic on its own — so this tiny HTTP server
+# answers GET /health (and GET /) on $PORT. A free UptimeRobot monitor
+# pings /health every 5 minutes, which counts as traffic and keeps the
+# service awake 24/7. No new dependencies: stdlib http.server only.
+# Runs in a daemon thread next to the polling bot.
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:  # noqa: N802 - stdlib name
+        if self.path in ("/health", "/"):
+            body = b"ok"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        else:
+            self.send_response(404)
+            self.end_headers()
+
+    def log_message(self, *args) -> None:  # keep Render logs clean
+        pass
+
+
+def start_health_server() -> None:
+    """Bind $PORT (Render) or 8080 locally; no-op if the port is busy."""
+    port = int(os.environ.get("PORT", "8080"))
+    try:
+        server = ThreadingHTTPServer(("0.0.0.0", port), _HealthHandler)
+    except OSError as exc:
+        logger.warning("Health server could not bind port %s: %s", port, exc)
+        return
+    thread = threading.Thread(
+        target=server.serve_forever, name="health-server", daemon=True
+    )
+    thread.start()
+    logger.info("Health endpoint listening on port %s (/health)", port)
 
 
 # ---------------------------------------------------------------------------
@@ -399,6 +447,7 @@ def build_application() -> Application:
 
 
 def main() -> None:
+    start_health_server()
     app = build_application()
     logger.info("Araf Video Edits bot starting (polling)…")
     app.run_polling(allowed_updates=Update.ALL_TYPES)
