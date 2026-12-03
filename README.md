@@ -32,7 +32,11 @@ Demo order-taking bot for Araf Kabir Fahad's video-editing service.
    `484282655` (shown in the bot — a UID is a public account
    identifier). Watermarked preview before the final payment. No
    payment link, wallet address or checkout in the bot — there is no
-   Telegram Payments provider wired.
+   Telegram Payments provider wired. After paying, the client is told
+   (one line per step, in the bot) to send the payment screenshot +
+   transaction ID right here in the bot; the bot forwards the photo to
+   Araf's Telegram, and work starts only after Araf confirms the
+   payment in his own Binance / Payoneer account.
 7. `/order` — start an order directly. `/help` — list commands.
    `/cancel` — cancel an order in progress.
 
