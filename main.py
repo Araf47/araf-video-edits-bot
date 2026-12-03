@@ -39,28 +39,69 @@ PORTFOLIO_URL = (
     "https://drive.google.com/drive/folders/1ZYTZ6eNXg5MsLodzR-zH3Zghg2hpdvNE"
 )
 
+VIDEO_PACKAGE = (
+    "From $15 — 1 video up to 60 seconds • captions + hook in the "
+    "first 3 seconds • fast retention-focused cuts • clean audio • "
+    "48-hour delivery • 1 free revision"
+)
+
+WEBSITE_PACKAGE = (
+    "From $80 — modern business website / landing page • Shopify or "
+    "WordPress • clean design, mobile-friendly"
+)
+
 SERVICES = {
     "shorts": {
         "name": "YouTube Shorts Editing",
         "blurb": "Viral-style vertical Shorts — sharp band over blurred fill, "
                  "film dialogue captions, hook in the first 3 seconds.",
+        "package": VIDEO_PACKAGE,
     },
     "reels": {
         "name": "Instagram Reels Editing",
         "blurb": "Scroll-stopping Reels — fast cuts, clean captions, "
                  "ready for Reels / TikTok / Shorts.",
+        "package": VIDEO_PACKAGE,
     },
     "tiktok": {
         "name": "TikTok Editing",
         "blurb": "TikTok-native edits — trend-aware pacing, captions, "
                  "and a strong opening hook.",
+        "package": VIDEO_PACKAGE,
     },
     "website": {
         "name": "Website (Shopify / WordPress)",
         "blurb": "Store or business website — Shopify or WordPress, "
                  "clean design, mobile-friendly.",
+        "package": WEBSITE_PACKAGE,
     },
 }
+
+# Payment is MANUAL — there is no Telegram Payments provider, no Stars
+# checkout and no card on file. The bot only explains how payment works.
+# Araf's Binance UID (484282655) is shown for crypto payments — a UID is
+# a public account identifier, safe to share. Payoneer details are still
+# shared by Araf personally after replying; no wallet address, Payoneer
+# ID, email or payment link is ever shown.
+PAYMENT_TEXT = (
+    "💳 *How to pay — Araf Video Edits*\n\n"
+    "• 50% upfront, rest on delivery\n"
+    "• Payoneer — Araf shares the details personally after replying\n"
+    "• Crypto (USDT / USDC) — Binance Pay, send to Binance UID "
+    "`484282655`\n"
+    "• You get a watermarked preview before the final payment\n\n"
+    "Place an order first with /order — Araf confirms the price "
+    "when he replies."
+)
+
+PRICING_TEXT = (
+    "💰 *Pricing — Araf Video Edits*\n\n"
+    "🎬 *YouTube Shorts / Instagram Reels / TikTok Editing*\n"
+    f"{VIDEO_PACKAGE}\n\n"
+    "🌐 *Website (Shopify / WordPress)*\n"
+    f"{WEBSITE_PACKAGE}\n\n"
+    "Araf confirms the exact price for your project when he replies."
+)
 
 PRICE_LINE = "From $15  •  48-hour delivery  •  1 free revision"
 
@@ -137,6 +178,12 @@ def service_menu_keyboard() -> InlineKeyboardMarkup:
         for key, s in SERVICES.items()
     ]
     rows.append([InlineKeyboardButton("📂 See portfolio", callback_data="portfolio")])
+    rows.append(
+        [
+            InlineKeyboardButton("💰 Pricing", callback_data="pricing"),
+            InlineKeyboardButton("💳 How to pay", callback_data="pay"),
+        ]
+    )
     return InlineKeyboardMarkup(rows)
 
 
@@ -247,6 +294,8 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         "/start — show the service menu\n"
         "/order — start a new order\n"
         "/portfolio — see Araf's video editing portfolio\n"
+        "/pricing — see prices and packages\n"
+        "/pay — how to pay (manual, via Araf)\n"
         "/help — show this list\n"
         "/cancel — cancel the order you are placing",
         parse_mode="Markdown",
@@ -270,6 +319,28 @@ async def portfolio_command(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         await update.message.reply_text(text, parse_mode="Markdown")
 
 
+async def pricing_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Show prices and packages — /pricing command or menu button."""
+    if update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(
+            PRICING_TEXT, reply_markup=service_menu_keyboard(), parse_mode="Markdown"
+        )
+    else:
+        await update.message.reply_text(PRICING_TEXT, parse_mode="Markdown")
+
+
+async def pay_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Explain how payment works — manual only, no checkout in the bot."""
+    if update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(
+            PAYMENT_TEXT, reply_markup=service_menu_keyboard(), parse_mode="Markdown"
+        )
+    else:
+        await update.message.reply_text(PAYMENT_TEXT, parse_mode="Markdown")
+
+
 # ---------------------------------------------------------------------------
 # Service browsing (outside the order conversation)
 # ---------------------------------------------------------------------------
@@ -284,7 +355,8 @@ async def show_service(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         await query.edit_message_text("Unknown service — please pick from /start.")
         return
     await query.edit_message_text(
-        f"🎬 *{service['name']}*\n\n{service['blurb']}\n\n{PRICE_LINE}",
+        f"🎬 *{service['name']}*\n\n{service['blurb']}\n\n"
+        f"📦 *Package:* {service['package']}\n\n{PRICE_LINE}",
         reply_markup=service_detail_keyboard(key),
         parse_mode="Markdown",
     )
@@ -387,8 +459,10 @@ async def show_confirmation(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         f"Deadline: {data['deadline']}\n"
         f"Contact: {data['contact']}\n\n"
         f"{PRICE_LINE}\n"
-        "Payment: escrow or Payoneer / crypto (USDT/USDC) — "
-        "Araf confirms the exact payment after replying."
+        "💳 *Payment:* 50% upfront, rest on delivery — via Payoneer "
+        "or crypto (USDT / USDC). Araf shares the exact payment "
+        "details personally after replying. You get a watermarked "
+        "preview before the final payment."
     )
     if update.callback_query:
         await update.callback_query.edit_message_text(
@@ -507,6 +581,8 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("help", help_command))
     app.add_handler(CommandHandler("portfolio", portfolio_command))
+    app.add_handler(CommandHandler("pricing", pricing_command))
+    app.add_handler(CommandHandler("pay", pay_command))
     app.add_handler(CommandHandler("cancel", cancel_command))
     app.add_handler(order_conv)
     # Plain text outside the order flow — checked after the
@@ -514,6 +590,8 @@ def build_application() -> Application:
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_plain_message))
     app.add_handler(CallbackQueryHandler(show_service, pattern=r"^service:"))
     app.add_handler(CallbackQueryHandler(portfolio_command, pattern=r"^portfolio$"))
+    app.add_handler(CallbackQueryHandler(pricing_command, pattern=r"^pricing$"))
+    app.add_handler(CallbackQueryHandler(pay_command, pattern=r"^pay$"))
     app.add_handler(CallbackQueryHandler(show_menu, pattern=r"^menu$"))
 
     return app
