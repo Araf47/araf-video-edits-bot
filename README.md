@@ -11,15 +11,29 @@ Demo order-taking bot for Araf Kabir Fahad's video-editing service.
 1. `/start` — welcome message from Araf's service + inline service menu:
    YouTube Shorts Editing, Instagram Reels Editing, TikTok Editing,
    Website (Shopify / WordPress). Each service shows: **from $15,
-   48-hour delivery, 1 free revision**.
-2. Tap a service → details → **Place an order** → order flow:
+   48-hour delivery, 1 free revision**. The menu also has
+   **💰 Pricing** and **💳 How to pay** buttons.
+2. Tap a service → details (including the package line, e.g. from $15
+   for 1 video up to 60 seconds) → **Place an order** → order flow:
    video link or description → deadline → contact (type it, or use your
-   Telegram profile) → order summary → Confirm / Cancel.
+   Telegram profile) → order summary → Confirm / Cancel. The summary
+   shows the payment terms: 50% upfront, rest on delivery.
 3. On confirm: the bot logs the order to stdout, keeps it in memory only
-   (no database — demo), and tells the client Araf will reply within
-   24 hours.
+   (no database — demo), forwards it to Araf's Telegram, and tells the
+   client Araf will reply within 24 hours.
 4. `/portfolio` — Araf's portfolio Drive link + short intro.
-5. `/order` — start an order directly. `/help` — list commands.
+5. `/pricing` — prices and packages: video editing from $15 (1 video up
+   to 60 seconds, captions + hook in the first 3 seconds, fast
+   retention-focused cuts, clean audio, 48-hour delivery, 1 free
+   revision); website from $80 (modern business website / landing page).
+6. `/pay` — how to pay (manual only): 50% upfront, rest on delivery,
+   via Payoneer (Araf shares the details personally after replying)
+   or crypto (USDT / USDC) via Binance Pay to Araf's Binance UID
+   `484282655` (shown in the bot — a UID is a public account
+   identifier). Watermarked preview before the final payment. No
+   payment link, wallet address or checkout in the bot — there is no
+   Telegram Payments provider wired.
+7. `/order` — start an order directly. `/help` — list commands.
    `/cancel` — cancel an order in progress.
 
 ## Run locally
@@ -113,13 +127,18 @@ Notes on the free tier:
 
 - ✅ GitHub repo exists: https://github.com/Araf47/araf-video-edits-bot
 - ✅ Render account created + email verified (Araf47).
-- ❌ Web Service not deployed yet; token not configured anywhere —
-      the bot cannot reply until `TELEGRAM_BOT_TOKEN` is set.
-- ❌ UptimeRobot monitor not set up yet.
+- ✅ Web Service DEPLOYED + LIVE 3 Dec 23:04 (free tier,
+      https://araf-video-edits-bot.onrender.com); `TELEGRAM_BOT_TOKEN`
+      + `ADMIN_CHAT_ID` set as env vars; /health returns "ok".
+- ✅ UptimeRobot monitor set up 3 Dec 23:11 (free, 5-min interval,
+      status Up — bot stays awake 24/7).
 - ❌ No database — orders live in memory and are lost on restart
       (fine for a demo; add SQLite/Postgres before taking real orders).
-- ❌ No payment handling — the bot only collects the order; Araf
-      confirms price/payment (escrow / Payoneer / USDT-USDC) himself.
+- ❌ No payment processing — the bot only *explains* payment
+      (50% upfront, rest on delivery, Payoneer or USDT/USDC,
+      watermarked preview; Araf shares the exact details himself).
+      No Telegram Payments provider, Stars checkout or payment link
+      is wired — payment stays manual by design (no card on file).
 - ✅ Admin notification — confirmed orders and plain client messages
       are forwarded to Araf's Telegram chat via `ADMIN_CHAT_ID`
       (see "Admin notifications" above). If it is unset, the bot just
