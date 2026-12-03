@@ -86,10 +86,15 @@ SERVICES = {
 PAYMENT_TEXT = (
     "💳 *How to pay — Araf Video Edits*\n\n"
     "• 50% upfront, rest on delivery\n"
-    "• Payoneer — Araf shares the details personally after replying\n"
     "• Crypto (USDT / USDC) — Binance Pay, send to Binance UID "
     "`484282655`\n"
+    "• Payoneer — Araf shares the details personally after replying\n"
     "• You get a watermarked preview before the final payment\n\n"
+    "✅ *After you pay, tell Araf right here in this bot:*\n"
+    "1. Send your payment screenshot here\n"
+    "2. Send the transaction ID with it\n"
+    "3. Araf checks his own Binance / Payoneer account\n"
+    "4. Work starts only after Araf confirms the payment\n\n"
     "Place an order first with /order — Araf confirms the price "
     "when he replies."
 )
@@ -260,6 +265,39 @@ async def handle_plain_message(update: Update, context: ContextTypes.DEFAULT_TYP
     await update.message.reply_text(
         "Thanks for your message! Araf will reply personally within 24 hours. "
         "If you'd like to place an order, send /start to see the services."
+    )
+
+
+async def handle_photo_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """A photo outside the order flow — normally a payment screenshot:
+    forward it to Araf with the client label and caption, and confirm
+    receipt to the client. Without this handler a client's screenshot
+    would be silently ignored, so the /pay guide telling clients to
+    send a screenshot here depends on it."""
+    user = update.effective_user
+    admin_id = admin_chat_id()
+    if admin_id and user is not None and str(user.id) == admin_id:
+        # Araf messaging his own bot — nothing to forward, no auto-reply.
+        return
+    photo = update.message.photo[-1] if update.message.photo else None
+    caption = update.message.caption or ""
+    if admin_id and photo:
+        try:
+            await context.bot.send_photo(
+                chat_id=admin_id,
+                photo=photo.file_id,
+                caption=(
+                    "📸 *Payment screenshot for Araf — Araf Video Edits*\n\n"
+                    f"From: {_client_label(user)}\n\n"
+                    f"{caption}"
+                ),
+                parse_mode="Markdown",
+            )
+        except Exception as exc:  # noqa: BLE001 - forwarding must never break the bot
+            logger.warning("Could not forward photo to admin: %s", exc)
+    await update.message.reply_text(
+        "Screenshot received! Araf will check his payment account and reply "
+        "within 24 hours. Work starts after he confirms the payment."
     )
 
 
@@ -588,6 +626,9 @@ def build_application() -> Application:
     # Plain text outside the order flow — checked after the
     # ConversationHandler, so in-conversation messages never reach it.
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_plain_message))
+    # Photos outside the order flow — payment screenshots. The /pay guide
+    # tells clients to send their screenshot + transaction ID here.
+    app.add_handler(MessageHandler(filters.PHOTO, handle_photo_message))
     app.add_handler(CallbackQueryHandler(show_service, pattern=r"^service:"))
     app.add_handler(CallbackQueryHandler(portfolio_command, pattern=r"^portfolio$"))
     app.add_handler(CallbackQueryHandler(pricing_command, pattern=r"^pricing$"))
