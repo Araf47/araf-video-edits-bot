@@ -39,6 +39,15 @@ Demo order-taking bot for Araf Kabir Fahad's video-editing service.
    payment in his own Binance / Payoneer account.
 7. `/order` — start an order directly. `/help` — list commands.
    `/cancel` — cancel an order in progress.
+8. `/confirm` — admin only (Araf). After a client pays, Araf sends
+   `payment confirmed` (or `/confirm`) in the bot and the bot tells the
+   latest ordering client "Payment confirmed — work has started"; add the
+   client's @username (`payment confirmed @username`) to confirm a
+   specific order. Faster: every forwarded order arrives at Araf with a
+   one-tap **✅ Confirm payment** button under it — tapping it sends the
+   same confirmation to that client and marks the order confirmed.
+   Orders are kept in memory only, so a confirm works for orders placed
+   since the last deploy/restart.
 
 ## Run locally
 

@@ -231,18 +231,131 @@ def _client_label(user) -> str:
     return f"{name} ({handle}, id {user.id})"
 
 
-async def forward_to_admin(context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+async def forward_to_admin(
+    context: ContextTypes.DEFAULT_TYPE,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> bool:
     """Send a message to ADMIN_CHAT_ID. Never raises — returns False when
     forwarding is disabled or fails, so the client's flow is never broken."""
     chat_id = admin_chat_id()
     if not chat_id:
         return False
     try:
-        await context.bot.send_message(chat_id=chat_id, text=text)
+        await context.bot.send_message(
+            chat_id=chat_id, text=text, reply_markup=reply_markup
+        )
         return True
     except Exception as exc:  # noqa: BLE001 - forwarding must never break the bot
         logger.warning("Could not forward message to admin: %s", exc)
         return False
+
+
+async def confirm_payment(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Admin-only: Araf confirms a client's payment and the bot tells that
+    client work has started. Trigger: /confirm, or a plain message starting
+    with 'payment confirmed' / 'payment confirm', optionally followed by the
+    client's @username to pick a specific order — otherwise the latest order.
+    This is the missing half of the /pay guide ('work starts only after
+    Araf confirms the payment'): before this, Araf's own 'payment confirmed'
+    hit the admin early-return in handle_plain_message and was silently
+    ignored, and orders stored no chat_id to reply to anyway."""
+    user = update.effective_user
+    if user is None or str(user.id) != (admin_chat_id() or ""):
+        return
+    text = (update.message.text or "").strip()
+    lowered = text.lower()
+    rest = text
+    for prefix in ("/confirm", "payment confirmed", "payment confirm"):
+        if lowered.startswith(prefix):
+            rest = text[len(prefix):].strip()
+            break
+    target = rest.lstrip("@").strip()
+    order = None
+    if target:
+        for candidate in reversed(ORDERS):
+            if target.lower() in str(candidate.get("telegram_user", "")).lower():
+                order = candidate
+                break
+    elif ORDERS:
+        order = ORDERS[-1]
+    if order is None or not order.get("chat_id"):
+        await update.message.reply_text(
+            "No order found to confirm. "
+            + (
+                f"No client matches '@{target}'."
+                if target
+                else "No orders placed yet."
+            )
+        )
+        return
+    try:
+        await context.bot.send_message(
+            chat_id=order["chat_id"],
+            text=(
+                "✅ *Payment confirmed!*\n\n"
+                "Araf has received your payment — work on your order has started.\n\n"
+                "You will get a watermarked preview before the final payment."
+            ),
+            parse_mode="Markdown",
+        )
+    except Exception as exc:  # noqa: BLE001 - report the failure to Araf
+        logger.warning("Could not send payment confirmation: %s", exc)
+        await update.message.reply_text(
+            f"Could not reach {order.get('telegram_user')}: {exc}"
+        )
+        return
+    await update.message.reply_text(
+        f"✅ Payment confirmation sent to {order.get('telegram_user')} — work started."
+    )
+
+
+async def confirm_payment_button(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Araf taps '✅ Confirm payment' on a forwarded order message: the bot
+    tells that client payment is confirmed and work has started, then marks
+    the admin's message confirmed and removes the button. Admin-only — the
+    button carries the client's chat_id (callback_data 'confirm_payment:<id>')
+    so no typing is needed at all. Anyone else tapping gets a refusal."""
+    query = update.callback_query
+    await query.answer()
+    user = update.effective_user
+    if user is None or str(user.id) != (admin_chat_id() or ""):
+        await query.answer("Only Araf can confirm payments.", show_alert=True)
+        return
+    try:
+        client_chat_id = int(query.data.split(":", 1)[1])
+    except (ValueError, IndexError):
+        await query.answer("Bad confirm button.", show_alert=True)
+        return
+    label = None
+    for candidate in ORDERS:
+        if candidate.get("chat_id") == client_chat_id:
+            label = str(candidate.get("telegram_user", client_chat_id))
+            break
+    try:
+        await context.bot.send_message(
+            chat_id=client_chat_id,
+            text=(
+                "✅ *Payment confirmed!*\n\n"
+                "Araf has received your payment — work on your order has started.\n\n"
+                "You will get a watermarked preview before the final payment."
+            ),
+            parse_mode="Markdown",
+        )
+    except Exception as exc:  # noqa: BLE001 - report the failure to Araf
+        logger.warning("Could not send payment confirmation: %s", exc)
+        await query.answer(f"Could not reach the client: {exc}", show_alert=True)
+        return
+    # Mark the admin's order message confirmed and remove the button.
+    try:
+        await query.edit_message_text(
+            (query.message.text or "")
+            + "\n\n✅ Payment confirmed — client notified.",
+            reply_markup=None,
+        )
+    except Exception:  # noqa: BLE001 - the client was already notified
+        pass
+    await query.answer("Payment confirmed — client notified.")
 
 
 async def handle_plain_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -252,7 +365,18 @@ async def handle_plain_message(update: Update, context: ContextTypes.DEFAULT_TYP
     user = update.effective_user
     admin_id = admin_chat_id()
     if admin_id and user is not None and str(user.id) == admin_id:
-        # Araf messaging his own bot — nothing to forward, no auto-reply.
+        # Araf messaging his own bot — his 'payment confirmed' relays to the
+        # client (see confirm_payment); anything else gets a short hint
+        # instead of silence.
+        lowered = (update.message.text or "").strip().lower()
+        if lowered.startswith(("payment confirmed", "payment confirm")):
+            await confirm_payment(update, context)
+            return
+        await update.message.reply_text(
+            "You are the admin. To confirm a client's payment, send "
+            "'payment confirmed' (latest order) or "
+            "'payment confirmed @username'."
+        )
         return
     text = update.message.text or ""
     if admin_id:
@@ -524,6 +648,9 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         "deadline": data["deadline"],
         "contact": data["contact"],
         "telegram_user": update.effective_user.username or update.effective_user.id,
+        # chat_id is what lets Araf's later "payment confirmed" reach THIS
+        # client — without it the bot knows who ordered but not where to reply.
+        "chat_id": update.effective_chat.id,
     }
     ORDERS.append(order)
     logger.info("NEW ORDER: %s", order)
@@ -534,9 +661,11 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         "Want another service? Send /start to see the menu again.",
         parse_mode="Markdown",
     )
-    # Forward the full order to Araf's own Telegram chat. A forwarding
-    # failure must never break the client's thank-you flow (forward_to_admin
-    # swallows errors), and a missing ADMIN_CHAT_ID just skips this.
+    # Forward the full order to Araf's own Telegram chat, with a
+    # one-tap '✅ Confirm payment' button — tapping it counts as the
+    # payment confirmation (no typing needed). A forwarding failure must
+    # never break the client's thank-you flow (forward_to_admin swallows
+    # errors), and a missing ADMIN_CHAT_ID just skips this.
     await forward_to_admin(
         context,
         "🛎️ *New order — Araf Video Edits*\n\n"
@@ -545,6 +674,16 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         f"Deadline: {order['deadline']}\n"
         f"Contact: {order['contact']}\n\n"
         f"Client: {_client_label(update.effective_user)}",
+        reply_markup=InlineKeyboardMarkup(
+            [
+                [
+                    InlineKeyboardButton(
+                        "✅ Confirm payment",
+                        callback_data=f"confirm_payment:{order['chat_id']}",
+                    )
+                ]
+            ]
+        ),
     )
     context.user_data.clear()
     return ConversationHandler.END
@@ -621,6 +760,7 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("portfolio", portfolio_command))
     app.add_handler(CommandHandler("pricing", pricing_command))
     app.add_handler(CommandHandler("pay", pay_command))
+    app.add_handler(CommandHandler("confirm", confirm_payment))
     app.add_handler(CommandHandler("cancel", cancel_command))
     app.add_handler(order_conv)
     # Plain text outside the order flow — checked after the
@@ -630,6 +770,7 @@ def build_application() -> Application:
     # tells clients to send their screenshot + transaction ID here.
     app.add_handler(MessageHandler(filters.PHOTO, handle_photo_message))
     app.add_handler(CallbackQueryHandler(show_service, pattern=r"^service:"))
+    app.add_handler(CallbackQueryHandler(confirm_payment_button, pattern=r"^confirm_payment:"))
     app.add_handler(CallbackQueryHandler(portfolio_command, pattern=r"^portfolio$"))
     app.add_handler(CallbackQueryHandler(pricing_command, pattern=r"^pricing$"))
     app.add_handler(CallbackQueryHandler(pay_command, pattern=r"^pay$"))
