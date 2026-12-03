@@ -64,6 +64,14 @@ SERVICES = {
 
 PRICE_LINE = "From $15  •  48-hour delivery  •  1 free revision"
 
+# Admin (Araf) notifications. ADMIN_CHAT_ID is Araf's own Telegram chat id:
+# confirmed orders and plain client messages are forwarded there so he can
+# reply personally. Optional — if it is unset, the bot logs a warning at
+# startup and keeps working normally for clients (orders are only logged).
+def admin_chat_id() -> str | None:
+    value = os.environ.get("ADMIN_CHAT_ID", "").strip()
+    return value or None
+
 # Conversation states
 SERVICE, DETAILS, DEADLINE, CONTACT, CONFIRM = range(5)
 
@@ -155,6 +163,56 @@ def confirm_keyboard() -> InlineKeyboardMarkup:
 def contact_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [[InlineKeyboardButton("Use my Telegram profile", callback_data="contact:profile")]]
+    )
+
+
+# ---------------------------------------------------------------------------
+# Admin forwarding
+# ---------------------------------------------------------------------------
+
+def _client_label(user) -> str:
+    """'Name (@username, id 123)' — enough for Araf to reach the client."""
+    if user is None:
+        return "unknown client"
+    name = user.full_name or user.first_name or "unknown"
+    handle = f"@{user.username}" if user.username else "no @username"
+    return f"{name} ({handle}, id {user.id})"
+
+
+async def forward_to_admin(context: ContextTypes.DEFAULT_TYPE, text: str) -> bool:
+    """Send a message to ADMIN_CHAT_ID. Never raises — returns False when
+    forwarding is disabled or fails, so the client's flow is never broken."""
+    chat_id = admin_chat_id()
+    if not chat_id:
+        return False
+    try:
+        await context.bot.send_message(chat_id=chat_id, text=text)
+        return True
+    except Exception as exc:  # noqa: BLE001 - forwarding must never break the bot
+        logger.warning("Could not forward message to admin: %s", exc)
+        return False
+
+
+async def handle_plain_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Plain text outside the order flow: forward it to Araf and reassure
+    the client. Registered after the ConversationHandler, so messages that
+    belong to an in-progress order never reach this handler."""
+    user = update.effective_user
+    admin_id = admin_chat_id()
+    if admin_id and user is not None and str(user.id) == admin_id:
+        # Araf messaging his own bot — nothing to forward, no auto-reply.
+        return
+    text = update.message.text or ""
+    if admin_id:
+        await forward_to_admin(
+            context,
+            "💬 *Message for Araf — Araf Video Edits*\n\n"
+            f"From: {_client_label(user)}\n\n"
+            f"{text}",
+        )
+    await update.message.reply_text(
+        "Thanks for your message! Araf will reply personally within 24 hours. "
+        "If you'd like to place an order, send /start to see the services."
     )
 
 
@@ -364,6 +422,18 @@ async def confirm_order(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
         "Want another service? Send /start to see the menu again.",
         parse_mode="Markdown",
     )
+    # Forward the full order to Araf's own Telegram chat. A forwarding
+    # failure must never break the client's thank-you flow (forward_to_admin
+    # swallows errors), and a missing ADMIN_CHAT_ID just skips this.
+    await forward_to_admin(
+        context,
+        "🛎️ *New order — Araf Video Edits*\n\n"
+        f"Service: *{order['service']}*\n"
+        f"Video / brief: {order['details']}\n"
+        f"Deadline: {order['deadline']}\n"
+        f"Contact: {order['contact']}\n\n"
+        f"Client: {_client_label(update.effective_user)}",
+    )
     context.user_data.clear()
     return ConversationHandler.END
 
@@ -439,6 +509,9 @@ def build_application() -> Application:
     app.add_handler(CommandHandler("portfolio", portfolio_command))
     app.add_handler(CommandHandler("cancel", cancel_command))
     app.add_handler(order_conv)
+    # Plain text outside the order flow — checked after the
+    # ConversationHandler, so in-conversation messages never reach it.
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_plain_message))
     app.add_handler(CallbackQueryHandler(show_service, pattern=r"^service:"))
     app.add_handler(CallbackQueryHandler(portfolio_command, pattern=r"^portfolio$"))
     app.add_handler(CallbackQueryHandler(show_menu, pattern=r"^menu$"))
@@ -447,6 +520,12 @@ def build_application() -> Application:
 
 
 def main() -> None:
+    if not admin_chat_id():
+        logger.warning(
+            "ADMIN_CHAT_ID is not set — orders and client messages will NOT "
+            "be forwarded to Araf (they are only logged). Set ADMIN_CHAT_ID "
+            "to Araf's Telegram chat id to enable forwarding."
+        )
     start_health_server()
     app = build_application()
     logger.info("Araf Video Edits bot starting (polling)…")
