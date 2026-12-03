@@ -46,6 +46,31 @@ The bot starts polling. Send `/start` to [@ArafVideoEditsBot](https://t.me/ArafV
 > `TELEGRAM_BOT_TOKEN` from the environment and exits with an error
 > if it is missing.
 
+## Admin notifications (orders + client messages)
+
+Set one more environment variable — in Render's Environment tab, next
+to `TELEGRAM_BOT_TOKEN`:
+
+- Key: `ADMIN_CHAT_ID`
+- Value: Araf's own Telegram chat id (a number). Find it by sending any
+  message to [@userinfobot](https://t.me/userinfobot) — it replies with
+  "Your id".
+
+What gets forwarded to Araf's own Telegram chat:
+
+- **Confirmed orders** — service, video link / brief, deadline, contact,
+  plus the client's name, @username (if any) and numeric user id, so
+  Araf can reach them.
+- **Plain client messages** — any text a client sends outside the order
+  flow (not a command). The client gets a short reply that Araf will
+  answer personally within 24 hours.
+
+`ADMIN_CHAT_ID` is optional: if it is not set, the bot logs a warning
+at startup and keeps working normally for clients — orders are only
+logged to stdout and plain messages still get the 24-hour reply.
+Nothing breaks, and a forwarding failure never breaks the client's
+thank-you flow either.
+
 ## Deploy on Render (free tier)
 
 > Render has **no free plan for Background Workers** (cheapest is
@@ -95,5 +120,7 @@ Notes on the free tier:
       (fine for a demo; add SQLite/Postgres before taking real orders).
 - ❌ No payment handling — the bot only collects the order; Araf
       confirms price/payment (escrow / Payoneer / USDT-USDC) himself.
-- ❌ No admin notification — completed orders only appear in the logs.
-      (Next step: forward each order to Araf's own Telegram chat.)
+- ✅ Admin notification — confirmed orders and plain client messages
+      are forwarded to Araf's Telegram chat via `ADMIN_CHAT_ID`
+      (see "Admin notifications" above). If it is unset, the bot just
+      logs orders and keeps working normally.
